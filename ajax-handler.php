@@ -12,6 +12,13 @@ if (file_exists(__DIR__ . '/../../../../pp-include/pp-controller.php')) {
     die('Controller file not found.');
 }
 
+// Load core model to validate pp_admin session cookie against DB ($global_user_login).
+if (file_exists(__DIR__ . '/../../../../pp-include/pp-model.php')) {
+    require_once __DIR__ . '/../../../../pp-include/pp-model.php';
+} else {
+    die('Model file not found.');
+}
+
 if (file_exists(__DIR__ . '/functions.php')) {
     require_once __DIR__ . '/functions.php';
 }
@@ -22,39 +29,76 @@ header('Content-Type: application/json');
 
 // --- Admin-only Actions ---
 
-// Security Check: Only proceed for saving if an admin is logged in.
-if (!isset($_COOKIE['pp_admin'])) {
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    http_response_code(405);
+    echo json_encode(['status' => 'error', 'message' => 'Method not allowed.']);
+    exit;
+}
+
+// Security Check: Validate real DB-backed admin session (not just cookie presence).
+if (!isset($global_user_login) || $global_user_login !== true) {
+    http_response_code(403);
     echo json_encode(['status' => 'error', 'message' => 'Authentication required.']);
     exit;
 }
 
-if (isset($_POST['action']) && $_POST['action'] === 'save_gateway_order') {
+// Same-origin CSRF defense.
+$expected_host = strtolower(preg_replace('/:\d+$/', '', (string)($_SERVER['HTTP_HOST'] ?? '')));
+foreach (['HTTP_ORIGIN', 'HTTP_REFERER'] as $header) {
+    if (!empty($_SERVER[$header])) {
+        $parsed_host = strtolower((string)(parse_url($_SERVER[$header], PHP_URL_HOST) ?? ''));
+        if ($expected_host !== '' && $parsed_host !== '' && !hash_equals($expected_host, $parsed_host)) {
+            http_response_code(403);
+            echo json_encode(['status' => 'error', 'message' => 'Cross-origin request rejected.']);
+            exit;
+        }
+        break;
+    }
+}
+
+$gm_action = (string)($_POST['gm_action'] ?? $_POST['action'] ?? '');
+
+if ($gm_action === 'save_gateway_order') {
     if (!isset($_POST['order'])) {
         echo json_encode(['status' => 'error', 'message' => 'No order data received.']);
         exit;
     }
 
-    $order = json_decode($_POST['order'], true);
+    $order = json_decode((string)$_POST['order'], true);
 
-    if (json_last_error() !== JSON_ERROR_NONE) {
+    if (json_last_error() !== JSON_ERROR_NONE || !is_array($order)) {
         echo json_encode(['status' => 'error', 'message' => 'Invalid JSON data received.']);
         exit;
     }
 
     global $db_prefix;
+    $conn = connectDatabase();
     $tableName = $db_prefix . 'gateway_order';
+    $stmt = $conn->prepare("UPDATE `{$tableName}` SET `display_order` = ? WHERE `plugin_slug` = ?");
+    if (!$stmt) {
+        echo json_encode(['status' => 'error', 'message' => 'A database error occurred while preparing update.']);
+        exit;
+    }
     $success = true;
 
     foreach ($order as $item) {
-        if (!isset($item['id']) || !isset($item['order'])) {
+        if (!is_array($item) || !isset($item['id']) || !isset($item['order']) || !is_numeric($item['order'])) {
             $success = false;
             break;
         }
-        $result = updateData($tableName, ['display_order'], [$item['order']], "plugin_slug = '" . escape_string($item['id']) . "'");
-        if (!$result) {
+        $slug = (string)$item['id'];
+        if (!preg_match('/^[a-zA-Z0-9_-]{1,128}$/', $slug)) {
+            $success = false;
+            break;
+        }
+        $display_order = max(0, (int)$item['order']);
+        $stmt->bind_param('is', $display_order, $slug);
+        if (!$stmt->execute()) {
             $success = false;
         }
     }
+    $stmt->close();
+    $conn->close();
 
     if ($success) {
         echo json_encode(['status' => 'success', 'message' => 'Order saved successfully!']);
@@ -64,7 +108,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_gateway_order') {
     exit;
 }
 
-if (isset($_POST['action']) && $_POST['action'] === 'check_for_updates') {
+if ($gm_action === 'check_for_updates') {
     $update_info = gateway_manager_check_for_github_updates();
     if ($update_info) {
         echo json_encode([

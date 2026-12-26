@@ -61,8 +61,14 @@
 
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
-<script src="<?php echo 'https://' . $_SERVER['HTTP_HOST'] . '/pp-content/plugins/modules/gateway-manager/assets/Sortable.min.js'; ?>"></script>
+<?php $gm_site_url = function_exists('pp_get_site_url') ? pp_get_site_url() : ''; ?>
+<script src="<?php echo htmlspecialchars($gm_site_url . '/pp-content/plugins/modules/gateway-manager/assets/Sortable.min.js', ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script>
+    function gmEscapeHTML(str) {
+        if (str === null || str === undefined || str === '') return '';
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    }
+
     const sortableList = document.getElementById('sortable-gateways');
 
     if (sortableList) {
@@ -72,7 +78,7 @@
         const responseBox = document.getElementById('response-message');
         
         // Define the URL for our dedicated AJAX handler
-        const ajaxUrl = '<?php echo 'https://' . $_SERVER['HTTP_HOST'] . '/pp-content/plugins/modules/gateway-manager/ajax-handler.php'; ?>';
+        const ajaxUrl = <?php echo json_encode($gm_site_url . '/pp-content/plugins/modules/gateway-manager/ajax-handler.php'); ?>;
 
         saveBtn.addEventListener('click', function () {
             saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Saving...';
@@ -87,7 +93,7 @@
             });
 
             const formData = new FormData();
-            formData.append('action', 'save_gateway_order');
+            formData.append('gm_action', 'save_gateway_order');
             formData.append('order', JSON.stringify(order));
             
             fetch(ajaxUrl, {
@@ -97,9 +103,9 @@
             .then(response => response.json())
             .then(data => {
                 if (data.status === 'success') {
-                    responseBox.innerHTML = '<div class="alert alert-success">' + data.message + '</div>';
+                    responseBox.innerHTML = '<div class="alert alert-success">' + gmEscapeHTML(data.message) + '</div>';
                 } else {
-                    responseBox.innerHTML = '<div class="alert alert-danger">Error: ' + (data.message || 'Failed to save order.') + '</div>';
+                    responseBox.innerHTML = '<div class="alert alert-danger">Error: ' + gmEscapeHTML(data.message || 'Failed to save order.') + '</div>';
                 }
             })
             .catch(err => {
@@ -125,9 +131,9 @@
         responseContainer.innerHTML = '';
 
         const formData = new FormData();
-        formData.append('action', 'check_for_updates');
+        formData.append('gm_action', 'check_for_updates');
 
-        fetch('<?php echo 'https://' . $_SERVER['HTTP_HOST'] . '/pp-content/plugins/modules/gateway-manager/ajax-handler.php'; ?>', {
+        fetch(<?php echo json_encode($gm_site_url . '/pp-content/plugins/modules/gateway-manager/ajax-handler.php'); ?>, {
             method: 'POST',
             body: formData
         })
@@ -135,23 +141,25 @@
         .then(response => {
             if (response.status) {
                 if (response.update_available) {
-                    const update = response.data;
-                    const changelog = update.changelog.replace(/\n/g, '<br>');
+                    const update = response.data || {};
+                    const safeVersion = gmEscapeHTML(update.new_version);
+                    const safeUrl = gmEscapeHTML(update.download_url || '');
+                    const changelog = String(update.changelog || '').replace(/\n/g, '<br>');
                     const updateHtml = `
                         <div class="alert alert-info mt-3">
                             <h4 class="alert-heading">🚀 New Version Available!</h4>
-                            <p>A new version (<strong>${update.new_version}</strong>) is available.</p>
+                            <p>A new version (<strong>${safeVersion}</strong>) is available.</p>
                             <hr>
                             <h5>Release Notes:</h5>
                             <div>${changelog}</div>
-                            <a href="${update.download_url}" class="btn btn-success mt-3" target="_blank">Download Update</a>
+                            ${safeUrl ? `<a href="${safeUrl}" class="btn btn-success mt-3" target="_blank" rel="noopener noreferrer">Download Update</a>` : ''}
                         </div>`;
                     responseContainer.innerHTML = updateHtml;
                 } else {
-                    responseContainer.innerHTML = `<div class="alert alert-success mt-3">${response.message}</div>`;
+                    responseContainer.innerHTML = `<div class="alert alert-success mt-3">${gmEscapeHTML(response.message)}</div>`;
                 }
             } else {
-                 responseContainer.innerHTML = `<div class="alert alert-danger mt-3">Error: ${response.message}</div>`;
+                 responseContainer.innerHTML = `<div class="alert alert-danger mt-3">Error: ${gmEscapeHTML(response.message)}</div>`;
             }
         })
         .catch(err => {

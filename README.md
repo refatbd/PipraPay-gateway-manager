@@ -2,7 +2,7 @@
 
 **Plugin Name:** Gateway Order Manager  
 **Description:** Manage the display order of payment gateways using drag and drop.  
-**Version:** 1.3 
+**Version:** 1.3.1  
 **Author:** [Refat Rahman](https://github.com/refatbd)  
 **License:** [GPL-2.0+](https://www.gnu.org/licenses/gpl-2.0.html)  
 **Requires at least PipraPay version:** 1.0.0  
@@ -42,6 +42,11 @@
 ---
 
 ## 📜 Changelog
+
+### [1.3.1] - 2026-12-26
+- **Security:** Replaced weak `isset($_COOKIE['pp_admin'])` check in `ajax-handler.php` with DB-backed PipraPay admin session validation (`pp-model.php` / `$global_user_login === true`), `POST`-only enforcement, and same-origin CSRF checks.
+- **Security:** Switched gateway order updates and activation inserts to prepared statements with strict integer and slug regex validation.
+- **Security:** Replaced raw `$_SERVER['HTTP_HOST']` usage with validated `pp_get_site_url()`, hardened embedded JSON flags, escaped dynamic DOM output in the admin UI (`gmEscapeHTML`), and enabled strict TLS verification and download URL allowlisting in the GitHub update checker.
 
 ### [1.3]
 - Replaced frontend AJAX call with a server-side data injection.

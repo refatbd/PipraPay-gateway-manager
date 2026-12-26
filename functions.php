@@ -23,15 +23,25 @@ function gateway_manager_activate()
     
     // Populate the table with any gateways that are not already in it
     $all_gateways = json_decode(getData($db_prefix.'plugins', 'WHERE plugin_dir="payment-gateway"'), true);
-    if ($all_gateways['status']) {
-        foreach ($all_gateways['response'] as $gateway) {
-            $slug = escape_string($gateway['plugin_slug']);
-            $check_sql = "SELECT * FROM `$tableName` WHERE plugin_slug = '$slug'";
-            $result = $conn->query($check_sql);
-            if ($result->num_rows === 0) {
-                $insert_sql = "INSERT INTO `$tableName` (plugin_slug, display_order) VALUES ('$slug', 0)";
-                $conn->query($insert_sql);
+    if (!empty($all_gateways['status'])) {
+        $stmt_check = $conn->prepare("SELECT 1 FROM `{$tableName}` WHERE `plugin_slug` = ? LIMIT 1");
+        $stmt_ins = $conn->prepare("INSERT INTO `{$tableName}` (`plugin_slug`, `display_order`) VALUES (?, 0)");
+        if ($stmt_check && $stmt_ins) {
+            foreach ($all_gateways['response'] as $gateway) {
+                $slug = (string)($gateway['plugin_slug'] ?? '');
+                if ($slug === '' || !preg_match('/^[a-zA-Z0-9_-]{1,128}$/', $slug)) {
+                    continue;
+                }
+                $stmt_check->bind_param('s', $slug);
+                $stmt_check->execute();
+                $result = $stmt_check->get_result();
+                if ($result && $result->num_rows === 0) {
+                    $stmt_ins->bind_param('s', $slug);
+                    $stmt_ins->execute();
+                }
             }
+            $stmt_check->close();
+            $stmt_ins->close();
         }
     }
 
@@ -59,20 +69,21 @@ function inject_gateway_order_data()
     }
     $conn->close();
 
-    // Embed the ordered slugs into a JavaScript variable
+    // Embed the ordered slugs safely into a JavaScript variable
     echo '<script>';
-    echo 'window.gatewayOrder = ' . json_encode($ordered_slugs) . ';';
+    echo 'window.gatewayOrder = ' . json_encode($ordered_slugs, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';';
     echo '</script>';
 
-    // Enqueue the frontend JavaScript file
-    $script_url = 'https://' . $_SERVER['HTTP_HOST'] . '/pp-content/plugins/modules/gateway-manager/assets/frontend.js';
+    // Enqueue the frontend JavaScript file using validated site URL
+    $site_url = function_exists('pp_get_site_url') ? pp_get_site_url() : '';
+    $script_url = htmlspecialchars($site_url . '/pp-content/plugins/modules/gateway-manager/assets/frontend.js', ENT_QUOTES, 'UTF-8');
     echo '<script src="' . $script_url . '"></script>';
 }
 
 // --- Update Checker ---
 
 function gateway_manager_check_for_github_updates() {
-    $current_version = '1.3'; 
+    $current_version = '1.3.1'; 
     $github_repo = 'refatbd/PipraPay-gateway-manager';
 
     $api_url = "https://api.github.com/repos/{$github_repo}/releases/latest";
@@ -81,6 +92,9 @@ function gateway_manager_check_for_github_updates() {
     curl_setopt_array($ch, [
         CURLOPT_URL => $api_url,
         CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
+        CURLOPT_TIMEOUT => 15,
         CURLOPT_USERAGENT => 'PipraPay Plugin Update Checker'
     ]);
     $response = curl_exec($ch);
@@ -94,19 +108,24 @@ function gateway_manager_check_for_github_updates() {
 
             if (version_compare($latest_version, $current_version, '>')) {
                 $download_url = '';
+                $allowed_hosts = ['github.com', 'api.github.com', 'codeload.github.com', 'objects.githubusercontent.com'];
                 if (!empty($release_data['assets'])) {
                     foreach ($release_data['assets'] as $asset) {
                         if (strpos($asset['name'], '.zip') !== false) {
-                            $download_url = $asset['browser_download_url'];
+                            $candidate = (string)($asset['browser_download_url'] ?? '');
+                            $parts = parse_url($candidate);
+                            if (is_array($parts) && strtolower($parts['scheme'] ?? '') === 'https' && in_array(strtolower($parts['host'] ?? ''), $allowed_hosts, true)) {
+                                $download_url = $candidate;
+                            }
                             break;
                         }
                     }
                 }
                 
                 return [
-                    'new_version' => $latest_version,
+                    'new_version' => (string)$latest_version,
                     'download_url' => $download_url,
-                    'changelog' => $release_data['body']
+                    'changelog' => htmlspecialchars((string)($release_data['body'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
                 ];
             }
         }
