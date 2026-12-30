@@ -1,8 +1,12 @@
 <?php
+    if (!defined('pp_allowed_access')) {
+        die('Direct access not allowed');
+    }
+
     $plugin_meta = [
     'Plugin Name'       => 'Gateway Order Manager',
     'Description'       => 'Manage the display order of payment gateways using drag and drop.',
-    'Version'           => '1.3.1',
+    'Version'           => '1.3.2',
     'Author'            => 'Refat Rahman',
     'Author URI'        => 'https://github.com/refatbd',
     'License'           => 'GPL-2.0+',

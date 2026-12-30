@@ -22,10 +22,12 @@
         // Loop through each gateway div to find and tag its slug
         gateways.forEach(gw => {
             const onclickAttr = gw.getAttribute('onclick');
-            if (onclickAttr && onclickAttr.includes('?method=')) {
-                const slug = onclickAttr.split("?method=")[1].replace(/['"]/g, "");
-                gw.dataset.gatewaySlug = slug; // Use dataset for cleaner code
-                taggedGateways.push(gw);
+            if (onclickAttr) {
+                const match = onclickAttr.match(/[?&]method=([a-zA-Z0-9_-]+)/);
+                if (match && match[1]) {
+                    gw.dataset.gatewaySlug = match[1];
+                    taggedGateways.push(gw);
+                }
             }
         });
         
@@ -51,10 +53,8 @@
                 // If the container is found and has children, reorder it.
                 if (gatewayContainer && gatewayContainer.children.length > 0) {
                     reorderGateways(gatewayContainer);
-                    
-                    // Optional: If you expect only one container, you can stop observing.
-                    // obs.disconnect(); 
-                    // return;
+                    obs.disconnect();
+                    return;
                 }
             }
         }

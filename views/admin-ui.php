@@ -1,3 +1,8 @@
+<?php
+if (!defined('pp_allowed_access')) {
+    die('Direct access not allowed');
+}
+?>
 <div class="card">
     <div class="card-header">
         <h4 class="card-title">Manage Gateway Order</h4>
@@ -23,7 +28,7 @@
             
             if ($result && $result->num_rows > 0) {
                 while($row = $result->fetch_assoc()) {
-                    echo '<li class="list-group-item" data-id="' . htmlspecialchars($row['plugin_slug']) . '" style="cursor: move;">' . htmlspecialchars($row['plugin_name']) . '</li>';
+                    echo '<li class="list-group-item" data-id="' . htmlspecialchars((string)$row['plugin_slug'], ENT_QUOTES, 'UTF-8') . '" style="cursor: move;">' . htmlspecialchars((string)$row['plugin_name'], ENT_QUOTES, 'UTF-8') . '</li>';
                 }
             } else {
                 echo '<li class="list-group-item text-muted">No active payment gateways found. Please activate them and then deactivate/reactivate this plugin to update the list.</li>';
@@ -50,10 +55,10 @@
     <h5 class="developer-title" style="margin-bottom: 10px;">Plugin Developer Information</h5>
     <p class="developer-name" style="margin-bottom: 5px; font-size: 16px;"><strong>Refat Rahman</strong></p>
     <div class="developer-links">
-        <a href="https://www.facebook.com/rjrefat" target="_blank" style="margin-right: 10px; text-decoration: none;">
+        <a href="https://www.facebook.com/rjrefat" target="_blank" rel="noopener noreferrer" style="margin-right: 10px; text-decoration: none;">
             <i class="fab fa-facebook-square" style="font-size: 24px;"></i> Facebook
         </a>
-        <a href="https://github.com/refatbd/" target="_blank" style="text-decoration: none;">
+        <a href="https://github.com/refatbd/" target="_blank" rel="noopener noreferrer" style="text-decoration: none;">
             <i class="fab fa-github-square" style="font-size: 24px;"></i> Github
         </a>
     </div>
@@ -78,7 +83,7 @@
         const responseBox = document.getElementById('response-message');
         
         // Define the URL for our dedicated AJAX handler
-        const ajaxUrl = <?php echo json_encode($gm_site_url . '/pp-content/plugins/modules/gateway-manager/ajax-handler.php'); ?>;
+        const ajaxUrl = <?php echo json_encode($gm_site_url . '/pp-content/plugins/modules/gateway-manager/ajax-handler.php', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 
         saveBtn.addEventListener('click', function () {
             saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Saving...';
@@ -98,6 +103,7 @@
             
             fetch(ajaxUrl, {
                 method: 'POST',
+                credentials: 'same-origin',
                 body: formData
             })
             .then(response => response.json())
@@ -133,21 +139,24 @@
         const formData = new FormData();
         formData.append('gm_action', 'check_for_updates');
 
-        fetch(<?php echo json_encode($gm_site_url . '/pp-content/plugins/modules/gateway-manager/ajax-handler.php'); ?>, {
+        const gmUpdatePrefix = 'https://github.com/refatbd/PipraPay-gateway-manager/releases/download/';
+        fetch(<?php echo json_encode($gm_site_url . '/pp-content/plugins/modules/gateway-manager/ajax-handler.php', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>, {
             method: 'POST',
+            credentials: 'same-origin',
             body: formData
         })
         .then(response => response.json())
         .then(response => {
-            if (response.status) {
-                if (response.update_available) {
-                    const update = response.data || {};
+            if (response && response.status) {
+                if (response.update_available && response.data) {
+                    const update = response.data;
                     const safeVersion = gmEscapeHTML(update.new_version);
-                    const safeUrl = gmEscapeHTML(update.download_url || '');
-                    const changelog = String(update.changelog || '').replace(/\n/g, '<br>');
+                    const rawUrl = typeof update.download_url === 'string' ? update.download_url : '';
+                    const safeUrl = rawUrl.indexOf(gmUpdatePrefix) === 0 ? gmEscapeHTML(rawUrl) : '';
+                    const changelog = gmEscapeHTML(update.changelog || '').replace(/\r?\n/g, '<br>');
                     const updateHtml = `
                         <div class="alert alert-info mt-3">
-                            <h4 class="alert-heading">🚀 New Version Available!</h4>
+                            <h4 class="alert-heading">New Version Available!</h4>
                             <p>A new version (<strong>${safeVersion}</strong>) is available.</p>
                             <hr>
                             <h5>Release Notes:</h5>
@@ -159,7 +168,7 @@
                     responseContainer.innerHTML = `<div class="alert alert-success mt-3">${gmEscapeHTML(response.message)}</div>`;
                 }
             } else {
-                 responseContainer.innerHTML = `<div class="alert alert-danger mt-3">Error: ${gmEscapeHTML(response.message)}</div>`;
+                 responseContainer.innerHTML = `<div class="alert alert-danger mt-3">Error: ${gmEscapeHTML((response && response.message) || 'Unknown error.')}</div>`;
             }
         })
         .catch(err => {

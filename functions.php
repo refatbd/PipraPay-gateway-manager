@@ -1,4 +1,8 @@
 <?php
+if (!defined('pp_allowed_access')) {
+    die('Direct access not allowed');
+}
+
 // Hook to run when an admin page is loaded
 add_action('pp_admin_initialize', 'gateway_manager_activate');
 // Hook to run on the public payment page to inject our scripts and data
@@ -83,8 +87,9 @@ function inject_gateway_order_data()
 // --- Update Checker ---
 
 function gateway_manager_check_for_github_updates() {
-    $current_version = '1.3.1'; 
+    $current_version = '1.3.2';
     $github_repo = 'refatbd/PipraPay-gateway-manager';
+    $allowed_download_prefix = "https://github.com/{$github_repo}/releases/download/";
 
     $api_url = "https://api.github.com/repos/{$github_repo}/releases/latest";
 
@@ -94,38 +99,49 @@ function gateway_manager_check_for_github_updates() {
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_SSL_VERIFYPEER => true,
         CURLOPT_SSL_VERIFYHOST => 2,
+        CURLOPT_CONNECTTIMEOUT => 10,
         CURLOPT_TIMEOUT => 15,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
         CURLOPT_USERAGENT => 'PipraPay Plugin Update Checker'
     ]);
     $response = curl_exec($ch);
+    $http_code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
 
-    if ($response) {
+    if ($http_code === 200 && $response) {
         $release_data = json_decode($response, true);
 
-        if (isset($release_data['tag_name'])) {
-            $latest_version = ltrim($release_data['tag_name'], 'v');
+        if (is_array($release_data) && isset($release_data['tag_name'])) {
+            $latest_version = ltrim((string)$release_data['tag_name'], 'vV');
 
-            if (version_compare($latest_version, $current_version, '>')) {
+            if (preg_match('/^\d+(?:\.\d+){1,3}$/', $latest_version) && version_compare($latest_version, $current_version, '>')) {
                 $download_url = '';
-                $allowed_hosts = ['github.com', 'api.github.com', 'codeload.github.com', 'objects.githubusercontent.com'];
-                if (!empty($release_data['assets'])) {
+                if (!empty($release_data['assets']) && is_array($release_data['assets'])) {
                     foreach ($release_data['assets'] as $asset) {
-                        if (strpos($asset['name'], '.zip') !== false) {
-                            $candidate = (string)($asset['browser_download_url'] ?? '');
-                            $parts = parse_url($candidate);
-                            if (is_array($parts) && strtolower($parts['scheme'] ?? '') === 'https' && in_array(strtolower($parts['host'] ?? ''), $allowed_hosts, true)) {
-                                $download_url = $candidate;
-                            }
+                        $name = (string)($asset['name'] ?? '');
+                        $candidate = (string)($asset['browser_download_url'] ?? '');
+                        $parts = parse_url($candidate);
+                        if (
+                            str_ends_with(strtolower($name), '.zip') &&
+                            is_array($parts) &&
+                            strtolower($parts['scheme'] ?? '') === 'https' &&
+                            strtolower($parts['host'] ?? '') === 'github.com' &&
+                            empty($parts['user']) &&
+                            empty($parts['pass']) &&
+                            (!isset($parts['port']) || (int)$parts['port'] === 443) &&
+                            strpos($candidate, $allowed_download_prefix) === 0
+                        ) {
+                            $download_url = $candidate;
                             break;
                         }
                     }
                 }
-                
+
                 return [
                     'new_version' => (string)$latest_version,
                     'download_url' => $download_url,
-                    'changelog' => htmlspecialchars((string)($release_data['body'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+                    'changelog' => (string)($release_data['body'] ?? '')
                 ];
             }
         }

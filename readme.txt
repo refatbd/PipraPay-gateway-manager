@@ -4,7 +4,7 @@ Donate link: https://refat.ovh/donate
 Tags: gateway, payment gateway, order, checkout, drag and drop
 Requires at least: 1.0.0
 Tested up to: 1.0.0
-Stable tag: 1.3.1
+Stable tag: 1.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -40,6 +40,9 @@ Go to Admin Dashboard → Module → Gateway Order Manager.
 Drag and drop the gateways into your preferred order and click "Save Order".
 
 == Changelog ==
+
+= 1.3.2 =
+* **Security:** Enforced admin session, 2FA, and CSRF verification on `ajax-handler.php` with `pp_skip_model_dispatch` isolation, hardened ZipSlip & TLS checks in updater, validated gateway order inputs, and escaped outputs against XSS.
 
 = 1.3.1 =
 * **Security:** Replaced weak `isset($_COOKIE['pp_admin'])` check in `ajax-handler.php` with real DB-backed PipraPay admin session authentication (`pp-model.php` / `$global_user_login === true`), `POST`-only enforcement, and same-origin CSRF validation.
